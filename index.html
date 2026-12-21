@@ -57,6 +57,12 @@
   .editor input { flex: 1; min-height: 44px; border: 2px solid #e6d6cd; border-radius: 12px; padding: 0 12px; font: 1rem var(--font); color: var(--ink); background: #fff; }
   .editor button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--ink); color: #fff; font: 600 1rem var(--font); cursor: pointer; }
   #add-note { width: 100%; min-height: 48px; margin: 0 0 12px; border-radius: 14px; border: 2px dashed #d9c3b8; background: transparent; color: var(--ink); font: 600 1rem var(--font); cursor: pointer; }
+  .importer { display: none; background: var(--card); border-radius: var(--radius); padding: 14px; margin-top: 12px; }
+  .importer.show { display: block; }
+  .importer label { display: block; color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
+  .importer textarea { width: 100%; border: 2px solid #e6d6cd; border-radius: 12px; padding: 10px 12px; font: 1rem var(--font); color: var(--ink); resize: vertical; }
+  .importer button { margin-top: 10px; min-height: 48px; width: 100%; border: 0; border-radius: 14px; background: var(--ink); color: #fff; font: 600 1rem var(--font); cursor: pointer; }
+  #import-msg { margin-top: 8px; color: var(--muted); font-size: .9rem; min-height: 1.2em; }
   .empty { text-align: center; color: var(--muted); padding: 22px 10px; }
   .foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; }
   .foot button { flex: 1; min-height: 48px; border-radius: 14px; border: 2px solid #e6d6cd; background: transparent; color: var(--ink); font: 600 1rem var(--font); cursor: pointer; }
@@ -86,6 +92,16 @@
   <div class="list">
     <div class="head"><span>Started</span><span>Length</span><span>Apart</span><span></span></div>
     <div id="rows"></div>
+  </div>
+
+  <div class="foot">
+    <button type="button" id="import-toggle">Add earlier times</button>
+  </div>
+  <div class="importer" id="importer">
+    <label for="import-text">Paste start times (24-hour, like 2012 or 20:12). Any separators work. Times later than now count as yesterday.</label>
+    <textarea id="import-text" rows="4" placeholder="2012&#10;2030&#10;2039"></textarea>
+    <button type="button" id="import-go">Add to log</button>
+    <div id="import-msg" role="status"></div>
   </div>
 
   <div class="foot">
@@ -135,7 +151,7 @@
   function stats(list) {
     var ints = [], durs = [];
     for (var i = 0; i < list.length; i++) {
-      if (list[i].e != null) durs.push(list[i].e - list[i].s);
+      if (list[i].e != null && !list[i].u) durs.push(list[i].e - list[i].s);
       if (i > 0) ints.push(list[i].s - list[i - 1].s);
     }
     return { ints: ints, durs: durs };
@@ -179,7 +195,7 @@
         if (it.kind === 'c') {
           var c = log[it.i];
           var apart = it.i > 0 ? fmt(c.s - log[it.i - 1].s) : '–';
-          var len = c.e != null ? fmt(c.e - c.s) : 'now';
+          var len = c.u ? '–' : c.e != null ? fmt(c.e - c.s) : 'now';
           html += '<div class="item"><div class="row" data-edit="' + key + '"><span>' + fmtTime(c.s) + '</span><span>' + len + '</span><span>' + apart +
             '</span><button class="del" type="button" data-kind="c" data-i="' + it.i + '" aria-label="Delete contraction at ' + fmtTime(c.s) + '">×</button></div>';
           if (c.n && !isEdit) html += '<div class="note">' + esc(c.n) + '</div>';
@@ -250,10 +266,30 @@
     editing = 'n' + (notes.length - 1);
     render();
   });
+  $('import-toggle').addEventListener('click', function () { $('importer').classList.toggle('show'); });
+  $('import-go').addEventListener('click', function () {
+    var txt = $('import-text').value, re = /(\d{1,2}):?(\d{2})/g, m, added = 0, now = Date.now();
+    var have = {};
+    log.forEach(function (c) { have[c.s] = 1; });
+    while ((m = re.exec(txt))) {
+      var h = +m[1], mi = +m[2];
+      if (h > 23 || mi > 59) continue;
+      var d = new Date(); d.setHours(h, mi, 0, 0);
+      var s = d.getTime();
+      if (s > now + 60000) s -= 86400000;           // later than now means yesterday
+      if (have[s]) continue;
+      have[s] = 1; added++;
+      log.push({ s: s, e: s, u: 1 });               // u = length unknown
+    }
+    log.sort(function (a, b) { return a.s - b.s; });
+    save(); render();
+    $('import-msg').textContent = added ? 'Added ' + added + ' contraction' + (added > 1 ? 's' : '') + '.' : 'No new times found.';
+    if (added) $('import-text').value = '';
+  });
   $('undo').addEventListener('click', function () {
     if (!log.length) return;
     var c = log[log.length - 1];
-    if (c.e != null) c.e = null; else log.pop();   // undo "over" first, then the start
+    if (c.e != null && !c.u) c.e = null; else log.pop();   // undo "over" first, then the start
     save(); render();
   });
   $('clear').addEventListener('click', function () {
