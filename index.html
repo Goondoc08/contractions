@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf3ee">
+<title>Contraction Timer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #fbf3ee;
+    --card: #ffffff;
+    --ink: #3a2a26;
+    --muted: #7d6a64;      /* 4.9:1 on bg */
+    --accent: #e8735a;     /* fills only: white text on it fails 4.5:1 at small sizes */
+    --accent-dark: #b4432b;/* text-safe accent */
+    --go: #3f8f6b;
+    --radius: 20px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  body { min-height: 100vh; padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom)); }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 1.1rem; font-weight: 600; text-align: center; margin: 18px 0 4px; color: var(--muted); letter-spacing: .02em; }
+  .timer { text-align: center; margin: 8px 0 18px; }
+  .timer .big { font-size: 4.2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .timer .label { color: var(--muted); font-size: 1rem; min-height: 1.4em; }
+  #main-btn {
+    display: block; width: 100%; min-height: 120px; border: 0; border-radius: var(--radius);
+    font: 700 1.7rem var(--font); color: #fff; background: var(--go); cursor: pointer;
+    box-shadow: 0 6px 0 rgba(0,0,0,.15); transition: transform .08s, box-shadow .08s;
+  }
+  #main-btn.active { background: #b4432b; }
+  #main-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,.15); }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0 12px; }
+  .stat { background: var(--card); border-radius: var(--radius); padding: 14px; text-align: center; }
+  .stat b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: .85rem; }
+  .hint { background: #fff1d6; border-radius: var(--radius); padding: 14px 16px; margin: 0 0 12px; font-weight: 600; display: none; }
+  .hint.show { display: block; }
+  .list { background: var(--card); border-radius: var(--radius); padding: 6px 4px; }
+  .head, .row { display: grid; grid-template-columns: 1.1fr 1fr 1fr 44px; align-items: center; padding: 0 10px; }
+  .head { color: var(--muted); font-size: .8rem; padding-top: 10px; padding-bottom: 4px; }
+  .row { min-height: 48px; border-top: 1px solid #f0e4dd; font-variant-numeric: tabular-nums; }
+  .row .del { background: none; border: 0; color: var(--muted); font-size: 1.3rem; min-width: 44px; min-height: 44px; cursor: pointer; }
+  .row { cursor: pointer; }
+  .item { border-top: 1px solid #f0e4dd; }
+  .item .row { border-top: 0; }
+  .item .note { padding: 0 10px 10px; color: var(--muted); font-size: .95rem; }
+  .item.noteonly { background: #fff8ef; }
+  .item.noteonly .row { grid-template-columns: 1.1fr 3fr 44px; }
+  .editor { display: flex; gap: 8px; padding: 0 10px 12px; }
+  .editor input { flex: 1; min-height: 44px; border: 2px solid #e6d6cd; border-radius: 12px; padding: 0 12px; font: 1rem var(--font); color: var(--ink); background: #fff; }
+  .editor button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--ink); color: #fff; font: 600 1rem var(--font); cursor: pointer; }
+  #add-note { width: 100%; min-height: 48px; margin: 0 0 12px; border-radius: 14px; border: 2px dashed #d9c3b8; background: transparent; color: var(--ink); font: 600 1rem var(--font); cursor: pointer; }
+  .empty { text-align: center; color: var(--muted); padding: 22px 10px; }
+  .foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; }
+  .foot button { flex: 1; min-height: 48px; border-radius: 14px; border: 2px solid #e6d6cd; background: transparent; color: var(--ink); font: 600 1rem var(--font); cursor: pointer; }
+  .fine { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contraction Timer</h1>
+
+  <div class="timer" aria-live="off">
+    <div class="big" id="clock">0:00</div>
+    <div class="label" id="clock-label">Tap when a contraction starts</div>
+  </div>
+
+  <button id="main-btn" type="button">Contraction started</button>
+
+  <div class="stats">
+    <div class="stat"><b id="avg-int">–</b><span>Avg time apart</span></div>
+    <div class="stat"><b id="avg-dur">–</b><span>Avg length</span></div>
+  </div>
+
+  <div class="hint" id="hint" role="status"></div>
+
+  <button type="button" id="add-note">+ Add a note to the timeline</button>
+
+  <div class="list">
+    <div class="head"><span>Started</span><span>Length</span><span>Apart</span><span></span></div>
+    <div id="rows"></div>
+  </div>
+
+  <div class="foot">
+    <button type="button" id="undo">Undo last</button>
+    <button type="button" id="clear">Start over</button>
+  </div>
+
+  <p class="fine">Averages use the last 6 contractions. This is a timer, not medical advice. If you’re worried, call your provider.</p>
+</main>
+
+<script>
+(function () {
+  var KEY = 'ctr_log';
+  var log = [];
+  try { log = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { log = []; }
+
+  var NKEY = 'ctr_notes';
+  var notes = [];
+  try { notes = JSON.parse(localStorage.getItem(NKEY)) || []; } catch (e) { notes = []; }
+  var editing = null;
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function editor(val, label) {
+    return '<div class="editor"><input type="text" aria-label="' + label + '" placeholder="' + label + '" value="' + esc(val) + '" maxlength="200"><button type="button">Save</button></div>';
+  }
+  var $ = function (id) { return document.getElementById(id); };
+  var btn = $('main-btn'), clock = $('clock'), clockLabel = $('clock-label');
+
+  function save() {
+    notes = notes.filter(function (n, i) { return n.text || editing === 'n' + i; });
+    localStorage.setItem(KEY, JSON.stringify(log));
+    localStorage.setItem(NKEY, JSON.stringify(notes));
+  }
+  function active() { return log.length && log[log.length - 1].e == null; }
+
+  function fmt(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    var pad = sec < 10 ? '0' + sec : '' + sec;
+    if (h) return h + ':' + (m < 10 ? '0' : '') + m + ':' + pad;
+    return m + ':' + pad;
+  }
+  function fmtTime(ts) {
+    return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
+
+  function stats(list) {
+    var ints = [], durs = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].e != null) durs.push(list[i].e - list[i].s);
+      if (i > 0) ints.push(list[i].s - list[i - 1].s);
+    }
+    return { ints: ints, durs: durs };
+  }
+
+  function renderHint() {
+    var h = $('hint'), now = Date.now();
+    var recent = log.filter(function (c) { return c.s >= now - 3600000 && c.e != null; });
+    var st = stats(recent);
+    var span = recent.length ? now - recent[0].s : 0;
+    var ai = avg(st.ints), ad = avg(st.durs);
+    if (recent.length >= 6 && span >= 3300000 && ai <= 330000 && ad >= 55000) {
+      h.textContent = 'These match the 5-1-1 pattern (about 5 min apart, about 1 min long, for an hour). It may be time to call your provider.';
+      h.classList.add('show');
+    } else {
+      h.classList.remove('show');
+    }
+  }
+
+  function render() {
+    var last6 = log.slice(-6), st = stats(last6);
+    var ai = avg(st.ints), ad = avg(st.durs);
+    $('avg-int').textContent = ai == null ? '–' : fmt(ai);
+    $('avg-dur').textContent = ad == null ? '–' : fmt(ad);
+
+    btn.textContent = active() ? 'Contraction over' : 'Contraction started';
+    btn.classList.toggle('active', !!active());
+
+    var rows = $('rows');
+    var items = [];
+    log.forEach(function (c, i) { items.push({ t: c.s, kind: 'c', i: i }); });
+    notes.forEach(function (n, i) { items.push({ t: n.t, kind: 'n', i: i }); });
+    items.sort(function (a, b) { return b.t - a.t; });
+    if (!items.length) {
+      rows.innerHTML = '<div class="empty">Nothing yet. Tap the big button when a contraction begins.</div>';
+    } else {
+      var html = '';
+      items.forEach(function (it) {
+        var key = it.kind + it.i;
+        var isEdit = editing === key;
+        if (it.kind === 'c') {
+          var c = log[it.i];
+          var apart = it.i > 0 ? fmt(c.s - log[it.i - 1].s) : '–';
+          var len = c.e != null ? fmt(c.e - c.s) : 'now';
+          html += '<div class="item"><div class="row" data-edit="' + key + '"><span>' + fmtTime(c.s) + '</span><span>' + len + '</span><span>' + apart +
+            '</span><button class="del" type="button" data-kind="c" data-i="' + it.i + '" aria-label="Delete contraction at ' + fmtTime(c.s) + '">×</button></div>';
+          if (c.n && !isEdit) html += '<div class="note">' + esc(c.n) + '</div>';
+          if (isEdit) html += editor(c.n || '', 'Note for this contraction');
+          html += '</div>';
+        } else {
+          var n = notes[it.i];
+          html += '<div class="item noteonly"><div class="row" data-edit="' + key + '"><span>' + fmtTime(n.t) + '</span><span>' + (isEdit ? '' : esc(n.text)) +
+            '</span><button class="del" type="button" data-kind="n" data-i="' + it.i + '" aria-label="Delete note">×</button></div>';
+          if (isEdit) html += editor(n.text, 'Note');
+          html += '</div>';
+        }
+      });
+      rows.innerHTML = html;
+      var inp = rows.querySelector('.editor input');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+    renderHint();
+    tick();
+  }
+
+  function tick() {
+    var now = Date.now();
+    if (!log.length) { clock.textContent = '0:00'; clockLabel.textContent = 'Tap when a contraction starts'; return; }
+    var c = log[log.length - 1];
+    if (c.e == null) { clock.textContent = fmt(now - c.s); clockLabel.textContent = 'Contraction in progress'; }
+    else { clock.textContent = fmt(now - c.s); clockLabel.textContent = 'since the last one started'; }
+  }
+
+  btn.addEventListener('click', function () {
+    var now = Date.now();
+    if (active()) log[log.length - 1].e = now; else log.push({ s: now, e: null });
+    save(); render();
+    if (navigator.vibrate) navigator.vibrate(30);
+  });
+
+  function saveEdit() {
+    var inp = document.querySelector('.editor input');
+    if (!inp || !editing) return;
+    var v = inp.value.trim(), i = +editing.slice(1);
+    if (editing[0] === 'c') { if (v) log[i].n = v; else delete log[i].n; }
+    else { if (v) notes[i].text = v; else notes.splice(i, 1); }
+    editing = null; save(); render();
+  }
+  $('rows').addEventListener('click', function (ev) {
+    if (ev.target.closest('.editor')) {
+      if (ev.target.tagName === 'BUTTON') saveEdit();
+      return;
+    }
+    var b = ev.target.closest('.del');
+    if (b) {
+      if (b.dataset.kind === 'c') log.splice(+b.dataset.i, 1); else notes.splice(+b.dataset.i, 1);
+      editing = null; save(); render(); return;
+    }
+    var r = ev.target.closest('[data-edit]');
+    if (r) {
+      var next = editing === r.dataset.edit ? null : r.dataset.edit;
+      editing = null; save();               // drops an empty unsaved note
+      if (next && next[0] === 'n' && +next.slice(1) >= notes.length) next = null;
+      editing = next; render();
+    }
+  });
+  $('rows').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.closest('.editor')) saveEdit();
+  });
+  $('add-note').addEventListener('click', function () {
+    notes.push({ t: Date.now(), text: '' });
+    editing = 'n' + (notes.length - 1);
+    render();
+  });
+  $('undo').addEventListener('click', function () {
+    if (!log.length) return;
+    var c = log[log.length - 1];
+    if (c.e != null) c.e = null; else log.pop();   // undo "over" first, then the start
+    save(); render();
+  });
+  $('clear').addEventListener('click', function () {
+    if ((log.length || notes.length) && confirm('Clear all contractions and notes and start over?')) { log = []; notes = []; editing = null; save(); render(); }
+  });
+
+  // keep screen awake while the app is open
+  var lock = null;
+  function wake() { if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () {}); }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); tick(); } });
+  wake();
+
+  setInterval(tick, 1000);
+  render();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>
